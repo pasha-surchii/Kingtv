@@ -1,0 +1,26 @@
+# Build
+/build
+**/build/
+.gradle/
+.idea/
+.androidide/
+local.properties
+*.apk
+*.aab
+
+# Signing (هەرگیز بڵاوی مەکەرەوە)
+*.jks
+*.keystore
+keystore.properties
+
+# Backups
+*.bak
+*.orig
+*.backup
+*.backup_*
+.backup_*/
+KING_TV_PRE_*/
+backup_before_king_update/
+*.firebase_backup
+*.firebase_error_backup
+gradle/libs.versions.toml.backup

@@ -1,0 +1,6 @@
+{
+  "name": "King TV",
+  "description": "King TV is a live streaming platform for Kurdish and international TV channels featuring dynamic categories, search, bookmarking, and custom side drawer switching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

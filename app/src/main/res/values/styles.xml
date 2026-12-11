@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.LiaTV" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0F172A</item>
+    </style>
+    <style name="Theme.LiaTV.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">#0F172A</item>
+        <item name="windowSplashScreenIconBackgroundColor">#0F172A</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.LiaTV</item>
+    </style>
+</resources>

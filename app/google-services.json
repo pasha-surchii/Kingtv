@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "489768506368",
+    "project_id": "king-tv-cloud",
+    "storage_bucket": "king-tv-cloud.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:489768506368:android:68d8093c6d72bc4b5634e5",
+        "android_client_info": {
+          "package_name": "com.liatv.player"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC1LZ_GgGh0JnlUAGHzzbYx9nd9bRTtZvI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
