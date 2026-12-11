@@ -93,12 +93,21 @@ object KingChangeNotifier {
     private var flushRunnable: Runnable? = null
 
     private fun parse(json: String?): List<Pair<String, String>> {
-        val arr = org.json.JSONArray(json ?: "[]")
-        return (0 until arr.length()).map {
-            val o = arr.getJSONObject(it)
-            o.optString("id") to o.optString("name")
+        return try {
+            val arr = org.json.JSONArray(json ?: "[]")
+            (0 until arr.length()).mapNotNull {
+                val o = arr.optJSONObject(it) ?: return@mapNotNull null
+                o.optString("id") to o.optString("name")
+            }
+        } catch (e: Exception) {
+            emptyList()
         }
     }
+
+    // Admin and user (66780) keep SEPARATE "what did I already see" state, so the admin's own
+    // edits on this phone never swallow the notification for the user account.
+    private fun syncPrefs(ctx: Context) =
+        ctx.getSharedPreferences("king_sync_" + KingInbox.scope(), Context.MODE_PRIVATE)
 
     @Synchronized
     fun process(ctx: Context, data: com.google.firebase.firestore.QuerySnapshot) {
@@ -107,7 +116,7 @@ object KingChangeNotifier {
         // Empty cache (fresh install): wait for the real server data
         if (cacheOnly && data.isEmpty) return
         try {
-            val sp = app.getSharedPreferences("king_sync", Context.MODE_PRIVATE)
+            val sp = syncPrefs(app)
             val firstRun = !sp.contains("initialized")
             // Cached data is only used ONCE to remember the starting point (silently).
             if (cacheOnly && !firstRun) return
@@ -116,6 +125,7 @@ object KingChangeNotifier {
             val changed = mutableListOf<String>()
             var added = emptyList<String>()
             var trashed = emptyList<String>()
+            var removed = emptyList<String>()
             val oldIds = sp.getStringSet("ids", emptySet()) ?: emptySet()
             val hadTrash = sp.contains("trash_ids")
             val oldTrash = sp.getStringSet("trash_ids", emptySet()) ?: emptySet()
@@ -128,7 +138,16 @@ object KingChangeNotifier {
                 if (d.id == "custom_channels") {
                     val list = parse(d.getString("value"))
                     added = list.filter { it.first !in oldIds }.map { it.second }
-                    e.putStringSet("ids", list.map { it.first }.toSet())
+                    val newIds = list.map { it.first }.toSet()
+                    val oldNames = sp.getStringSet("id_names", emptySet()) ?: emptySet()
+                    if (sp.contains("ids")) {
+                        removed = oldNames.mapNotNull {
+                            val i = it.indexOf('\u0001')
+                            if (i > 0 && it.substring(0, i) !in newIds) it.substring(i + 1) else null
+                        }
+                    }
+                    e.putStringSet("ids", newIds)
+                    e.putStringSet("id_names", list.map { it.first + "\u0001" + it.second }.toSet())
                 }
                 if (d.id == "trash_channels") {
                     sawTrashDoc = true
@@ -144,7 +163,7 @@ object KingChangeNotifier {
 
             pendingChanged.addAll(changed)
             pendingAdded.addAll(added)
-            pendingTrashed.addAll(trashed)
+            pendingTrashed.addAll(trashed + removed)
             flushRunnable?.let { handler.removeCallbacks(it) }
             val r = Runnable { flush(app) }
             flushRunnable = r
@@ -157,7 +176,7 @@ object KingChangeNotifier {
     @Synchronized
     private fun flush(ctx: Context) {
         try {
-            val sp = ctx.getSharedPreferences("king_sync", Context.MODE_PRIVATE)
+            val sp = syncPrefs(ctx)
             val changed = pendingChanged.toList()
             val added = pendingAdded.distinct()
             val trashed = pendingTrashed.distinct()

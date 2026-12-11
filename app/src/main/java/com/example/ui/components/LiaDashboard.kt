@@ -705,25 +705,35 @@ fun LiaDashboard(
                                         modifier = Modifier.size(48.dp)
                                     ) {
                                         val unread = inboxItems.count { it.time > inboxLastRead }
-                                        BadgedBox(badge = {
-                                            if (unread > 0) Badge(
-                                                containerColor = Color(0xFFE53935),
-                                                contentColor = Color.White,
-                                                modifier = Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
-                                            ) {
-                                                Text(
-                                                    if (unread > 9) "9+" else unread.toString(),
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White
-                                                )
-                                            }
-                                        }) {
+                                        Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Default.Notifications,
                                                 contentDescription = "Notifications",
                                                 tint = MaterialTheme.colorScheme.onBackground
                                             )
+                                            if (unread > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .offset(x = 6.dp, y = (-4).dp)
+                                                        .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                                                        .clip(RoundedCornerShape(11.dp))
+                                                        .background(Color(0xFFE53935))
+                                                        .padding(horizontal = 5.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = if (unread > 99) "99+" else unread.toString(),
+                                                        fontSize = 11.sp,
+                                                        lineHeight = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White,
+                                                        textAlign = TextAlign.Center,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                     IconButton(

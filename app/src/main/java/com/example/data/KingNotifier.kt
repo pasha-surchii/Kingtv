@@ -70,7 +70,7 @@ object KingInbox {
 
 // System notification (with the app logo) shown on phones
 object KingNotifier {
-    private const val CHANNEL_ID = "king_updates"
+    private const val CHANNEL_ID = "king_updates_v2"
 
     fun show(context: Context, text: String, link: String = "") {
         try {
@@ -82,7 +82,7 @@ object KingNotifier {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, "King TV Updates", NotificationManager.IMPORTANCE_DEFAULT)
+                    NotificationChannel(CHANNEL_ID, "King TV Updates", NotificationManager.IMPORTANCE_HIGH)
                 )
             }
 
