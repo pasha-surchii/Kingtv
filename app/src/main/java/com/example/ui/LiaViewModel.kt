@@ -579,6 +579,9 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
 
                         // Detect what the admin changed (before applying) so we can notify this phone
                         val isAdminNow = firebaseAuth.currentUser?.uid == adminUid
+                        // Admin is the source of truth: while its own writes are still being sent, a snapshot
+                        // holds a half-old state. Applying it made deleted channels flash back (the glitch).
+                        if (isAdminNow && data.metadata.hasPendingWrites()) return@addSnapshotListener
                         val hadLocalData = cloudKeys.any { cloudPrefs.getString(it, null) != null }
                         val changedKeys = data.documents
                             .filter { d ->
