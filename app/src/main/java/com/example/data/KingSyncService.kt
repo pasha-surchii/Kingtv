@@ -82,6 +82,9 @@ class KingSyncService : Service() {
 object KingVersionNotifier {
     private const val TELEGRAM_FALLBACK = "https://t.me/+oLtpI7aX2BE2YmIy"
 
+    private fun syncPrefs(ctx: Context) =
+        ctx.getSharedPreferences("king_sync_" + KingInbox.scope(), Context.MODE_PRIVATE)
+
     // Every phone (user 66780 AND admin) watches the "announce" document the admin writes after each change
     @Synchronized
     fun announce(ctx: Context, data: com.google.firebase.firestore.QuerySnapshot) {
