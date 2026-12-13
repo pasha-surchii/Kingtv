@@ -129,6 +129,8 @@ fun LiaPlayerView(
                     setMimeType(MimeTypes.APPLICATION_M3U8)
                 } else if (path.endsWith(".mp4")) {
                     setMimeType(MimeTypes.VIDEO_MP4)
+                } else if (path.endsWith(".ts") || path.endsWith(".m2ts")) {
+                    setMimeType(MimeTypes.VIDEO_MP2T)
                 }
             }
             .build()
