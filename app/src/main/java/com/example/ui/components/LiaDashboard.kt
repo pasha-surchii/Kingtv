@@ -87,6 +87,12 @@ fun LiaDashboard(
     // Toggle for expandable search bar in the toolbar
     var isSearchExpanded by remember { mutableStateOf(false) }
 
+    // Dual Stream (two live channels on one screen) - for both user and admin
+    var showDualStream by remember { mutableStateOf(false) }
+    var showMyChannels by remember { mutableStateOf(false) }
+    val myChannels by viewModel.userChannels.collectAsState()
+    val devicesError by viewModel.devicesError.collectAsState()
+
     // Toggle for showing the About Us dialog info
     var showAboutDialog by remember { mutableStateOf(false) }
 
@@ -99,6 +105,8 @@ fun LiaDashboard(
     var lastBackPressTime by remember { mutableStateOf(0L) }
     androidx.activity.compose.BackHandler(enabled = true) {
         when {
+            showMyChannels -> showMyChannels = false
+            showDualStream -> showDualStream = false
             currentPlayingChannel != null -> viewModel.playChannel(null)
             drawerState.isOpen -> scope.launch { drawerState.close() }
             isSearchExpanded -> isSearchExpanded = false
@@ -536,6 +544,44 @@ fun LiaDashboard(
                                     }
                                 }
 
+                                // My Channels (user code 66780 only): add / delete / move own links
+                                if (currentUserCode == "66780") {
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                scope.launch { drawerState.close() }
+                                                showMyChannels = true
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.PlaylistAdd, contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Column {
+                                                Text(
+                                                    "My Channels (${myChannels.size})",
+                                                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    "m3u8 / m3u / ts / mp4",
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
                                 Spacer(modifier = Modifier.height(2.dp))
 
                                 // Language Selection Block (Highly Compact Horizontal Switcher)
@@ -848,6 +894,31 @@ fun LiaDashboard(
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.clickable { showDualStream = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Add, contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = "Dual Stream",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                            }
                             items(categories) { categoryName ->
                                 val isSelected = selectedCategory == categoryName
                                 Card(
@@ -1156,6 +1227,16 @@ else -> {
                 }
             }
 
+            // MY CHANNELS (Settings)
+            if (showMyChannels) {
+                UserChannelsScreen(viewModel = viewModel, onClose = { showMyChannels = false })
+            }
+
+            // DUAL STREAM OVERLAY
+            if (showDualStream && currentPlayingChannel == null) {
+                DualStreamScreen(viewModel = viewModel, onClose = { showDualStream = false })
+            }
+
             // ADMIN PASSCODE DIALOG
             if (showAdminPasscodeDialog) {
                 var pinAttempt by remember { mutableStateOf("") }
@@ -1360,6 +1441,7 @@ val ku = currentLanguage == LiaLanguage.KURDISH
     DevicesAdminTab(
         devices = devicesList,
         ku = ku,
+        error = devicesError,
         onBlock = { d, block -> viewModel.setDeviceBlocked(d.id, block) },
         onDelete = { d -> viewModel.deleteDevice(d.id) }
     )
