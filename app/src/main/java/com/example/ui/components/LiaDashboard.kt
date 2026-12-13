@@ -152,9 +152,29 @@ fun LiaDashboard(
                         }
                     },
                     dismissButton = {
-                        if (inboxItems.isNotEmpty()) {
-                            TextButton(onClick = { viewModel.clearInbox() }) {
-                                Text(if (kuInbox) "پاککردنەوە" else "Clear all", color = MaterialTheme.colorScheme.error)
+                        Row {
+                            TextButton(onClick = {
+                                val report = com.example.data.KingNotifier.test(context)
+                                android.app.AlertDialog.Builder(context)
+                                    .setTitle("Notification check")
+                                    .setMessage(report)
+                                    .setPositiveButton("OK", null)
+                                    .setNeutralButton("Settings") { _, _ ->
+                                        try {
+                                            context.startActivity(
+                                                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            )
+                                        } catch (_: Exception) { }
+                                    }
+                                    .show()
+                            }) {
+                                Text(if (kuInbox) "تاقیکردنەوە" else "Test", fontWeight = FontWeight.Bold)
+                            }
+                            if (inboxItems.isNotEmpty()) {
+                                TextButton(onClick = { viewModel.clearInbox() }) {
+                                    Text(if (kuInbox) "پاککردنەوە" else "Clear all", color = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                     },

@@ -394,10 +394,66 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
         _inbox.value = emptyList()
     }
 
+    // ---- Change announcements: the admin writes ONE small document that every phone watches ----
+    private val announceHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val announceKeys = linkedSetOf<String>()
+    private var announcePrevCustom: Map<String, String>? = null
+    private var announcePrevTrash: Set<String>? = null
+    private var announceRunnable: Runnable? = null
+
+    private fun announceBaseline() {
+        announcePrevCustom = customChannelManager.getCustomChannels().associate { it.id to it.name }
+        announcePrevTrash = customChannelManager.getTrashChannels().map { it.id }.toSet()
+    }
+
+    private fun scheduleAnnounce(key: String) {
+        announceKeys.add(key)
+        announceRunnable?.let { announceHandler.removeCallbacks(it) }
+        val r = Runnable { flushAnnounce() }
+        announceRunnable = r
+        announceHandler.postDelayed(r, 1500L)
+    }
+
+    private fun flushAnnounce() {
+        try {
+            val keysNow = announceKeys.toList()
+            announceKeys.clear()
+            announceRunnable = null
+            if (announcePrevCustom == null) announceBaseline()
+            val prevC = announcePrevCustom ?: emptyMap()
+            val prevT = announcePrevTrash ?: emptySet()
+            val curC = customChannelManager.getCustomChannels().associate { it.id to it.name }
+            val trash = customChannelManager.getTrashChannels()
+            val added = curC.filterKeys { it !in prevC }.values.toList()
+            val trashed = trash.filter { it.id !in prevT }.map { it.name }
+            val gone = prevC.filterKeys { it !in curC }.values.toList()
+            val sent = (trashed + gone).distinct()
+            val msg = when {
+                added.isNotEmpty() ->
+                    "کەناڵی نوێ زیادکرا: " + added.take(3).joinToString("، ") +
+                        (if (added.size > 3) " +" + (added.size - 3) else "")
+                sent.size == 1 -> "کەناڵی " + sent[0] + " سڕاوە"
+                sent.size > 1 -> "کەناڵی " + sent[0] + " و " + (sent.size - 1) + " کەناڵی تر سڕانەوە"
+                keysNow.all { it == "ads_list" } -> "ڕیکلامی نوێ زیادکرا یان گۆڕدرا"
+                keysNow.all { it == "channel_order" || it == "category_order" || it == "purged_channels_set" } -> null
+                else -> "گۆڕانکاری نوێ لە King TV کرا"
+            }
+            announcePrevCustom = curC
+            announcePrevTrash = trash.map { it.id }.toSet()
+            if (msg == null) return
+            val json = org.json.JSONObject().put("ts", System.currentTimeMillis()).put("msg", msg).toString()
+            cloudCollection.document("announce").set(mapOf("value" to json))
+                .addOnFailureListener { android.util.Log.e("KingCloud", "Announce failed", it) }
+        } catch (e: Exception) {
+            android.util.Log.e("KingCloud", "Announce error", e)
+        }
+    }
+
     private val cloudPreferenceListener =
         android.content.SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
             if (key != null && key in cloudKeys && cloudReady && !cloudApplying &&
                 firebaseAuth.currentUser?.uid == adminUid) {
+                scheduleAnnounce(key)
                 val ref = cloudCollection.document(key)
                 val value = shared.getString(key, null)
                 if (value == null) {
@@ -557,6 +613,7 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startCloudSync() {
         stopCloudSync()
+        announceBaseline()
         cloudPrefs.registerOnSharedPreferenceChangeListener(cloudPreferenceListener)
         if (firebaseAuth.currentUser?.uid == adminUid) startDevicesListener() else registerThisDevice()
 
@@ -575,7 +632,7 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
                         if (data == null) return@addSnapshotListener
 
                         // Notification (user 66780 + admin); shared de-duplication with KingSyncService
-                        com.example.data.KingChangeNotifier.process(getApplication(), data)
+                        com.example.data.KingChangeNotifier.announce(getApplication(), data)
 
                         // Detect what the admin changed (before applying) so we can notify this phone
                         val isAdminNow = firebaseAuth.currentUser?.uid == adminUid

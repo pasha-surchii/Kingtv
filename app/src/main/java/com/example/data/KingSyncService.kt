@@ -56,7 +56,7 @@ class KingSyncService : Service() {
             .collection("groups").document("66780").collection("config")
             .addSnapshotListener { data, error ->
                 if (error != null || data == null) return@addSnapshotListener
-                KingChangeNotifier.process(applicationContext, data)
+                KingChangeNotifier.announce(applicationContext, data)
             }
     }
 
@@ -108,6 +108,38 @@ object KingChangeNotifier {
     // edits on this phone never swallow the notification for the user account.
     private fun syncPrefs(ctx: Context) =
         ctx.getSharedPreferences("king_sync_" + KingInbox.scope(), Context.MODE_PRIVATE)
+
+    // Every phone (user 66780 AND admin) watches the "announce" document the admin writes after each change
+    @Synchronized
+    fun announce(ctx: Context, data: com.google.firebase.firestore.QuerySnapshot) {
+        val app = ctx.applicationContext
+        try {
+            // Empty cache on a fresh install: wait for the real server data
+            if (data.metadata.isFromCache && !data.metadata.hasPendingWrites() && data.isEmpty) return
+            val sp = syncPrefs(app)
+            var ts = 0L
+            var msg = ""
+            data.documents.firstOrNull { it.id == "announce" }?.let { d ->
+                try {
+                    val o = org.json.JSONObject(d.getString("value") ?: "{}")
+                    ts = o.optLong("ts", 0L)
+                    msg = o.optString("msg", "")
+                } catch (_: Exception) { }
+            }
+            if (!sp.contains("announce_init")) {
+                // First time on this phone: remember the starting point silently
+                sp.edit().putBoolean("announce_init", true).putLong("announce_ts", ts).commit()
+                return
+            }
+            if (ts > sp.getLong("announce_ts", 0L) && msg.isNotBlank()) {
+                sp.edit().putLong("announce_ts", ts).commit()
+                KingInbox.add(app, msg, "")
+                KingNotifier.show(app, msg, "")
+            }
+        } catch (ex: Exception) {
+            android.util.Log.e("KingSync", "Announce failed", ex)
+        }
+    }
 
     @Synchronized
     fun process(ctx: Context, data: com.google.firebase.firestore.QuerySnapshot) {

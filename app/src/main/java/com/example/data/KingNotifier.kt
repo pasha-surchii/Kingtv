@@ -70,6 +70,67 @@ object KingInbox {
 
 // System notification (with the app logo) shown on phones
 object KingNotifier {
+
+    // At app start: if the phone silenced/blocked our channel, tell the user and open its settings
+    fun warnIfSilenced(activity: android.app.Activity) {
+        try {
+            if (Build.VERSION.SDK_INT < 26) return
+            val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                try { nm.deleteNotificationChannel(OLD_CHANNEL_ID) } catch (_: Exception) { }
+                nm.createNotificationChannel(
+                    NotificationChannel(CHANNEL_ID, "King TV Updates", NotificationManager.IMPORTANCE_HIGH)
+                )
+            }
+            val imp = nm.getNotificationChannel(CHANNEL_ID)?.importance ?: return
+            if (imp in 0..2) {
+                android.app.AlertDialog.Builder(activity)
+                    .setTitle("ئاگادارکردنەوە بێدەنگە")
+                    .setMessage("مۆبایلەکەت ئاگادارکردنەوەکانی King TV بێدەنگ یان بلۆک کردووە. دەبێت Importance بکەیت بە High / Pop-up.")
+                    .setPositiveButton("ڕێکخستن") { _, _ ->
+                        try {
+                            activity.startActivity(
+                                Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
+                            )
+                        } catch (_: Exception) { }
+                    }
+                    .setNegativeButton("دواتر", null)
+                    .show()
+            }
+        } catch (_: Exception) { }
+    }
+
+    // Sends a test notification and explains in plain words why it may not appear on screen
+    fun test(context: Context): String {
+        val sb = StringBuilder()
+        try {
+            val permOk = Build.VERSION.SDK_INT < 33 ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            val enabled = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+            show(context, "تاقیکردنەوەی ئاگادارکردنەوە ✓ Test notification")
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val imp = if (Build.VERSION.SDK_INT >= 26) nm.getNotificationChannel(CHANNEL_ID)?.importance ?: -1 else 3
+            val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            val battery = pm.isIgnoringBatteryOptimizations(context.packageName)
+            sb.append("Android ").append(Build.VERSION.RELEASE).append(" | ").append(Build.MANUFACTURER).append("\n\n")
+            sb.append(if (permOk) "✅ Permission: OK\n" else "❌ Permission نییە — لە Settings > Apps > King TV > Notifications چالاکی بکە\n")
+            sb.append(if (enabled) "✅ Notifications: ON\n" else "❌ Notifications کوژاونەتەوە بۆ ئەم ئەپە\n")
+            sb.append(
+                when {
+                    imp == 0 -> "❌ کەناڵی ئاگادارکردنەوە بلۆککراوە\n"
+                    imp in 1..2 -> "⚠️ کەناڵەکە بێدەنگە (importance=$imp) — لە Settings بیکە High / Pop-up\n"
+                    else -> "✅ Channel: OK (importance=$imp)\n"
+                }
+            )
+            sb.append(if (battery) "✅ Battery: بێ سنوور\n" else "⚠️ Battery سنووردارە — Battery > No restrictions + Autostart بکە، ئەگینا کاتێک ئەپەکە داخراوە ئاگاداری نایەت\n")
+            sb.append("\nئەگەر هەموو ✅ بوو و ئاگاداری نەهات، Settings > Notifications > King TV > Floating/Pop-up و Lock screen چالاک بکە.")
+        } catch (e: Exception) {
+            sb.append("Error: ").append(e.message)
+        }
+        return sb.toString()
+    }
     private const val CHANNEL_ID = "king_updates_v3"
     private const val OLD_CHANNEL_ID = "king_updates_v2"
 
