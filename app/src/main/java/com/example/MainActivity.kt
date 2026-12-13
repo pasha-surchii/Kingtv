@@ -25,10 +25,12 @@ class MainActivity : ComponentActivity() {
             .setTitle("ئاگادارکردنەوە کوژاوەتەوە")
             .setMessage("بۆ وەرگرتنی ئاگادارکردنەوەی King TV، ڕێپێدانی Notifications چالاک بکە.")
             .setPositiveButton("ڕێکخستن") { _, _ ->
-                startActivity(
-                    android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
-                )
+                runCatching {
+                    startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                    )
+                }
             }
             .setNegativeButton("دواتر", null)
             .show()
@@ -50,18 +52,24 @@ class MainActivity : ComponentActivity() {
         } else if (!androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) {
             showNotificationsOffDialog()
         }
-        com.example.data.KingNotifier.warnIfSilenced(this)
-        window.setFlags(
-            android.view.WindowManager.LayoutParams.FLAG_SECURE,
-            android.view.WindowManager.LayoutParams.FLAG_SECURE
-        )
         enableEdgeToEdge()
+        val tv = com.example.ui.components.isTelevision(this)
         setContent {
             MyApplicationTheme {
-                AppGate {
-                    val viewModel: LiaViewModel = viewModel()
-                    LiaDashboard(viewModel = viewModel, modifier = Modifier.fillMaxSize())
-                    UpdatePrompt()
+                // TV only: scale the UI so it looks like a ~960dp wide screen on any TV resolution
+                val base = androidx.compose.ui.platform.LocalDensity.current
+                val metrics = resources.displayMetrics
+                val widthDp = metrics.widthPixels / base.density
+                val factor = if (tv && widthDp > 1000f) (widthDp / 960f).coerceAtMost(2.2f) else 1f
+                val dens = androidx.compose.ui.unit.Density(base.density * factor, base.fontScale)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides dens
+                ) {
+                    AppGate {
+                        val viewModel: LiaViewModel = viewModel()
+                        LiaDashboard(viewModel = viewModel, modifier = Modifier.fillMaxSize())
+                        UpdatePrompt()
+                    }
                 }
             }
         }

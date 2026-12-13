@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -125,7 +127,7 @@ fun LiaPlayerView(
             .setUri(channel.streamUrl)
             .apply {
                 val path = channel.streamUrl.substringBefore("?").lowercase()
-                if (isHlsUrl(channel.streamUrl)) {
+                if (path.endsWith(".m3u8")) {
                     setMimeType(MimeTypes.APPLICATION_M3U8)
                 } else if (path.endsWith(".mp4")) {
                     setMimeType(MimeTypes.VIDEO_MP4)
@@ -135,7 +137,7 @@ fun LiaPlayerView(
             }
             .build()
 
-        if (isHlsUrl(channel.streamUrl)) {
+        if (channel.streamUrl.substringBefore("?").lowercase().endsWith(".m3u8")) {
             val hlsHttp = DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15_000)
@@ -201,6 +203,19 @@ fun LiaPlayerView(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Remote control (TV only)
+    val isTv = remember { isTelevision(context) }
+    val keyFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { if (isTv) runCatching { keyFocus.requestFocus() } }
+    androidx.activity.compose.BackHandler(enabled = isTv && showSidePanel) { showSidePanel = false }
+
+    fun zap(step: Int) {
+        val i = channelsList.indexOfFirst { it.id == channel.id }
+        if (i >= 0 && channelsList.size > 1) {
+            viewModel.playChannel(channelsList[(i + step + channelsList.size) % channelsList.size])
+        }
+    }
+
     // Auto-hide player controls after 4 seconds of inactivity
     LaunchedEffect(showControls) {
         if (showControls) {
@@ -234,6 +249,42 @@ fun LiaPlayerView(
             .fillMaxSize()
             .background(Color.Black)
             .then(dragModifier)
+            .onKeyEvent { ev ->
+                val ne = ev.nativeKeyEvent
+                if (!isTv || ne.action != android.view.KeyEvent.ACTION_DOWN || showSidePanel) {
+                    false
+                } else when (ne.keyCode) {
+                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_CHANNEL_UP,
+                    android.view.KeyEvent.KEYCODE_PAGE_UP -> { zap(1); true }
+                    android.view.KeyEvent.KEYCODE_CHANNEL_DOWN,
+                    android.view.KeyEvent.KEYCODE_PAGE_DOWN -> { zap(-1); true }
+                    else -> if (!showControls) {
+                        when (ne.keyCode) {
+                            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                            android.view.KeyEvent.KEYCODE_ENTER,
+                            android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> { showControls = true; true }
+                            android.view.KeyEvent.KEYCODE_DPAD_UP -> { zap(-1); true }
+                            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { zap(1); true }
+                            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                if (!isRtl) showSidePanel = true else showControls = true
+                                true
+                            }
+                            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                if (isRtl) showSidePanel = true else showControls = true
+                                true
+                            }
+                            else -> false
+                        }
+                    } else {
+                        false
+                    }
+                }
+            }
+            .focusRequester(keyFocus)
             .clickable { showControls = !showControls }
     ) {
         // ACTUAL EXOPLAYER VIDEO VIEW
@@ -241,7 +292,8 @@ fun LiaPlayerView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exoPlayer
-                    useController = false 
+                    useController = false
+                    keepScreenOn = isTelevision(ctx)
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -665,10 +717,4 @@ fun LiaPlayerView(
             }
         }
     }
-}
-
-// HLS = .m3u8 in the path OR m3u8 as a query value (e.g. get.php?...&output=m3u8)
-private fun isHlsUrl(url: String): Boolean {
-    val l = url.lowercase()
-    return l.substringBefore("?").endsWith(".m3u8") || l.contains("output=m3u8") || l.contains("type=m3u8") || l.contains(".m3u8?")
 }

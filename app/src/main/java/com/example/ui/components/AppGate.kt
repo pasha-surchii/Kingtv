@@ -96,12 +96,17 @@ fun AppGate(content: @Composable () -> Unit) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { tick++ }
 
+    // Android TV (and any device without location hardware) cannot satisfy the location gate
+    val locationRequired = remember {
+        !isTelevision(context) && context.packageManager.hasSystemFeature(PackageManager.FEATURE_LOCATION)
+    }
+
     val state by remember { androidx.compose.runtime.derivedStateOf {
         tick.hashCode() // tick دەخوێنینەوە بۆ ئەوەی دۆخەکە دووبارە بپشکنرێت
         when {
             NetworkGuard.isVpnActive(context) || NetworkGuard.isProxyActive(context) -> GateState.VPN
-            !hasLocationPermission(context) -> GateState.PERMISSION
-            !isLocationEnabled(context) -> GateState.LOCATION_OFF
+            locationRequired && !hasLocationPermission(context) -> GateState.PERMISSION
+            locationRequired && !isLocationEnabled(context) -> GateState.LOCATION_OFF
             else -> GateState.OK
         }
     } }

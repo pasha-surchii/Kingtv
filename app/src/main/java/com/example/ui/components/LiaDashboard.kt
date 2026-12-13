@@ -70,6 +70,10 @@ fun LiaDashboard(
     val adsList by viewModel.ads.collectAsState()
     val trashList by viewModel.trash.collectAsState()
     val devicesList by viewModel.devices.collectAsState()
+    val devicesError by viewModel.devicesError.collectAsState()
+    val dualOpen by viewModel.dualOpen.collectAsState()
+    val dualSlots by viewModel.dualSlots.collectAsState()
+    var showUserChannels by remember { mutableStateOf(false) }
     val inboxItems by viewModel.inbox.collectAsState()
     val inboxLastRead by viewModel.inboxLastRead.collectAsState()
     var showInbox by remember { mutableStateOf(false) }
@@ -87,12 +91,6 @@ fun LiaDashboard(
     // Toggle for expandable search bar in the toolbar
     var isSearchExpanded by remember { mutableStateOf(false) }
 
-    // Dual Stream (two live channels on one screen) - for both user and admin
-    var showDualStream by remember { mutableStateOf(false) }
-    var showMyChannels by remember { mutableStateOf(false) }
-    val myChannels by viewModel.userChannels.collectAsState()
-    val devicesError by viewModel.devicesError.collectAsState()
-
     // Toggle for showing the About Us dialog info
     var showAboutDialog by remember { mutableStateOf(false) }
 
@@ -105,8 +103,6 @@ fun LiaDashboard(
     var lastBackPressTime by remember { mutableStateOf(0L) }
     androidx.activity.compose.BackHandler(enabled = true) {
         when {
-            showMyChannels -> showMyChannels = false
-            showDualStream -> showDualStream = false
             currentPlayingChannel != null -> viewModel.playChannel(null)
             drawerState.isOpen -> scope.launch { drawerState.close() }
             isSearchExpanded -> isSearchExpanded = false
@@ -160,29 +156,9 @@ fun LiaDashboard(
                         }
                     },
                     dismissButton = {
-                        Row {
-                            TextButton(onClick = {
-                                val report = com.example.data.KingNotifier.test(context)
-                                android.app.AlertDialog.Builder(context)
-                                    .setTitle("Notification check")
-                                    .setMessage(report)
-                                    .setPositiveButton("OK", null)
-                                    .setNeutralButton("Settings") { _, _ ->
-                                        try {
-                                            context.startActivity(
-                                                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                            )
-                                        } catch (_: Exception) { }
-                                    }
-                                    .show()
-                            }) {
-                                Text(if (kuInbox) "تاقیکردنەوە" else "Test", fontWeight = FontWeight.Bold)
-                            }
-                            if (inboxItems.isNotEmpty()) {
-                                TextButton(onClick = { viewModel.clearInbox() }) {
-                                    Text(if (kuInbox) "پاککردنەوە" else "Clear all", color = MaterialTheme.colorScheme.error)
-                                }
+                        if (inboxItems.isNotEmpty()) {
+                            TextButton(onClick = { viewModel.clearInbox() }) {
+                                Text(if (kuInbox) "پاککردنەوە" else "Clear all", color = MaterialTheme.colorScheme.error)
                             }
                         }
                     },
@@ -474,6 +450,36 @@ fun LiaDashboard(
                                     modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
                                 )
 
+                                // My channels: add m3u8 / m3u / ts / mp4 links (user account only)
+                                if (!isAdmin && currentUserCode == "66780") {
+                                    NavigationDrawerItem(
+                                        label = {
+                                            Text(
+                                                if (currentLanguage == LiaLanguage.KURDISH) "کەناڵەکانم (زیادکردنی لینک)"
+                                                else if (currentLanguage == LiaLanguage.ARABIC) "قنواتي (إضافة رابط)"
+                                                else "My Channels (add link)",
+                                                color = Color.White,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        },
+                                        selected = false,
+                                        onClick = {
+                                            scope.launch { drawerState.close() }
+                                            showUserChannels = true
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = "My Channels",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                }
+
                                 // Theme Color Card (Compact)
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
@@ -539,44 +545,6 @@ fun LiaDashboard(
                                                         )
                                                     }
                                                 }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // My Channels (user code 66780 only): add / delete / move own links
-                                if (currentUserCode == "66780") {
-                                    Card(
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                scope.launch { drawerState.close() }
-                                                showMyChannels = true
-                                            }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.PlaylistAdd, contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Column {
-                                                Text(
-                                                    "My Channels (${myChannels.size})",
-                                                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Text(
-                                                    "m3u8 / m3u / ts / mp4",
-                                                    fontSize = 10.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
                                             }
                                         }
                                     }
@@ -652,9 +620,7 @@ fun LiaDashboard(
                                     horizontalArrangement = Arrangement.SpaceEvenly
                                 ) {
                                     listOf(
-                                        "TikTok" to "https://www.tiktok.com",
-                                        "Telegram" to "https://telegram.org",
-                                        "Facebook" to "https://www.facebook.com"
+                                        "Telegram" to "https://telegram.org"
                                     ).forEach { (platform, url) ->
                                         IconButton(
                                             onClick = {
@@ -794,42 +760,6 @@ fun LiaDashboard(
                                 // Search trigger at End (respects RTL flip)
                                 actions = {
                                     IconButton(
-                                        onClick = { showInbox = true; viewModel.markInboxRead() },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        val unread = inboxItems.count { it.time > inboxLastRead }
-                                        Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Notifications,
-                                                contentDescription = "Notifications",
-                                                tint = MaterialTheme.colorScheme.onBackground
-                                            )
-                                            if (unread > 0) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .offset(x = 6.dp, y = (-4).dp)
-                                                        .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
-                                                        .clip(RoundedCornerShape(11.dp))
-                                                        .background(Color(0xFFE53935))
-                                                        .padding(horizontal = 5.dp),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text(
-                                                        text = if (unread > 99) "99+" else unread.toString(),
-                                                        fontSize = 11.sp,
-                                                        lineHeight = 11.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = Color.White,
-                                                        textAlign = TextAlign.Center,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    IconButton(
                                         onClick = { isSearchExpanded = !isSearchExpanded },
                                         modifier = Modifier.size(48.dp)
                                     ) {
@@ -895,26 +825,33 @@ fun LiaDashboard(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             item {
+                                val filledDual = dualSlots.count { it != null }
                                 Card(
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.clickable { showDualStream = true }
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+                                    modifier = Modifier
+                                        .tvFocus()
+                                        .clickable { viewModel.dualOpenView() }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Icon(
-                                            Icons.Default.Add, contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Dual Stream",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = "Dual Stream",
+                                            text = (if (currentLanguage == LiaLanguage.KURDISH) "دوو شاشە"
+                                            else if (currentLanguage == LiaLanguage.ARABIC) "شاشتان"
+                                            else "Dual Stream") + (if (filledDual > 0) " $filledDual/2" else ""),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 }
@@ -929,7 +866,8 @@ fun LiaDashboard(
                                     shape = RoundedCornerShape(12.dp),
                                     border = if (!isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)) else null,
                                     modifier = Modifier
-                                        .clickable(
+                                        .tvFocus()
+.clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
             indication = null
         ) { viewModel.selectCategory(categoryName) }
@@ -969,7 +907,8 @@ else -> {
                                             text = viewModel.getCategoryText(categoryName),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp,
-                                            color = if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurface
+                                            color = if (viewModel.isUserCategory(categoryName)) Color.White
+                                                    else if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }
@@ -1056,7 +995,8 @@ else -> {
                                                 text = viewModel.getCategoryText(catName),
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 15.sp,
-                                                color = MaterialTheme.colorScheme.onBackground
+                                                color = if (viewModel.isUserCategory(catName)) Color.White
+                                                        else MaterialTheme.colorScheme.onBackground
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
@@ -1087,10 +1027,14 @@ else -> {
                                                     modifier = Modifier
                                                         .width(136.dp)
                                                         .shadow(1.dp, RoundedCornerShape(12.dp))
-                                                        .clickable(
+                                                        .tvFocus()
+.clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
             indication = null
-        ) { viewModel.playChannel(channelItem) }
+        ) {
+            if (dualSlots.count { it != null } == 1) viewModel.dualAdd(channelItem)
+            else viewModel.playChannel(channelItem)
+        }
                                                 ) {
                                                     Column(
                                                         modifier = Modifier
@@ -1177,6 +1121,35 @@ else -> {
                                                                     )
                                                                 }
                                                             }
+                                                            // Dual Stream "+" button
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomEnd)
+                                                                    .padding(4.dp)
+                                                                    .size(24.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(Color.Black.copy(alpha = 0.55f))
+                                                                    .clickable {
+                                                                        val n = viewModel.dualAdd(channelItem)
+                                                                        if (n < 2) {
+                                                                            Toast.makeText(
+                                                                                context,
+                                                                                if (currentLanguage == LiaLanguage.KURDISH)
+                                                                                    "یەکەم شاشە زیادکرا. + لەسەر کەناڵێکی تر دابگرە"
+                                                                                else "Screen 1 added. Tap + on another channel",
+                                                                                Toast.LENGTH_SHORT
+                                                                            ).show()
+                                                                        }
+                                                                    },
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Add,
+                                                                    contentDescription = "Dual Stream",
+                                                                    tint = Color.White,
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                            }
                                                         }
 
                                                         Spacer(modifier = Modifier.height(6.dp))
@@ -1227,14 +1200,18 @@ else -> {
                 }
             }
 
-            // MY CHANNELS (Settings)
-            if (showMyChannels) {
-                UserChannelsScreen(viewModel = viewModel, onClose = { showMyChannels = false })
+            // DUAL STREAM (split screen)
+            if (dualOpen) {
+                DualStreamView(viewModel = viewModel)
             }
 
-            // DUAL STREAM OVERLAY
-            if (showDualStream && currentPlayingChannel == null) {
-                DualStreamScreen(viewModel = viewModel, onClose = { showDualStream = false })
+            // MY CHANNELS (user account)
+            if (showUserChannels) {
+                UserChannelsDialog(
+                    viewModel = viewModel,
+                    ku = currentLanguage == LiaLanguage.KURDISH,
+                    onDismiss = { showUserChannels = false }
+                )
             }
 
             // ADMIN PASSCODE DIALOG
@@ -1346,10 +1323,7 @@ val ku = currentLanguage == LiaLanguage.KURDISH
 
                 AlertDialog(
                     onDismissRequest = { showAdminDashboard = false },
-                    properties = androidx.compose.ui.window.DialogProperties(
-                        usePlatformDefaultWidth = false,
-                        securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn
-                    ),
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
                     modifier = Modifier.fillMaxSize(),
                     confirmButton = {},
                     dismissButton = {},

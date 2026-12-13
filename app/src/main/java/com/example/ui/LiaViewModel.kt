@@ -163,6 +163,13 @@ object Translations {
     }
 
     fun getCategoryName(category: String, language: LiaLanguage): String {
+        if (category == UserChannelStore.CATEGORY) {
+            return when (language) {
+                LiaLanguage.KURDISH -> "کەناڵەکانم"
+                LiaLanguage.ARABIC -> "قنواتي"
+                else -> "My Channels"
+            }
+        }
         val key = category.lowercase()
         return strings[language]?.get(key) ?: strings[LiaLanguage.ENGLISH]?.get(key) ?: category.replaceFirstChar { it.uppercase() }
     }
@@ -172,7 +179,17 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: FavoriteRepository
     private val customChannelManager = CustomChannelManager(application)
-    private val userChannelManager = UserChannelManager(application)
+
+    // Personal channels of the user account (66780): stored on this phone only, never synced
+    private val userStore = UserChannelStore(application)
+    private val _userChannels = MutableStateFlow(userStore.all())
+    val userChannels: StateFlow<List<Channel>> = _userChannels.asStateFlow()
+    private val _userCategories = MutableStateFlow(userStore.categories())
+    val userCategories: StateFlow<List<String>> = _userCategories.asStateFlow()
+
+    /** True for "My Channels" and for any category created by the user. */
+    fun isUserCategory(name: String): Boolean =
+        name == UserChannelStore.CATEGORY || name in _userCategories.value
 
     // Trash: deleted channels kept here so they can be restored
     private val _trash = MutableStateFlow(customChannelManager.getTrashChannels())
@@ -395,66 +412,10 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
         _inbox.value = emptyList()
     }
 
-    // ---- Change announcements: the admin writes ONE small document that every phone watches ----
-    private val announceHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val announceKeys = linkedSetOf<String>()
-    private var announcePrevCustom: Map<String, String>? = null
-    private var announcePrevTrash: Set<String>? = null
-    private var announceRunnable: Runnable? = null
-
-    private fun announceBaseline() {
-        announcePrevCustom = customChannelManager.getCustomChannels().associate { it.id to it.name }
-        announcePrevTrash = customChannelManager.getTrashChannels().map { it.id }.toSet()
-    }
-
-    private fun scheduleAnnounce(key: String) {
-        announceKeys.add(key)
-        announceRunnable?.let { announceHandler.removeCallbacks(it) }
-        val r = Runnable { flushAnnounce() }
-        announceRunnable = r
-        announceHandler.postDelayed(r, 1500L)
-    }
-
-    private fun flushAnnounce() {
-        try {
-            val keysNow = announceKeys.toList()
-            announceKeys.clear()
-            announceRunnable = null
-            if (announcePrevCustom == null) announceBaseline()
-            val prevC = announcePrevCustom ?: emptyMap()
-            val prevT = announcePrevTrash ?: emptySet()
-            val curC = customChannelManager.getCustomChannels().associate { it.id to it.name }
-            val trash = customChannelManager.getTrashChannels()
-            val added = curC.filterKeys { it !in prevC }.values.toList()
-            val trashed = trash.filter { it.id !in prevT }.map { it.name }
-            val gone = prevC.filterKeys { it !in curC }.values.toList()
-            val sent = (trashed + gone).distinct()
-            val msg = when {
-                added.isNotEmpty() ->
-                    "کەناڵی نوێ زیادکرا: " + added.take(3).joinToString("، ") +
-                        (if (added.size > 3) " +" + (added.size - 3) else "")
-                sent.size == 1 -> "کەناڵی " + sent[0] + " سڕاوە"
-                sent.size > 1 -> "کەناڵی " + sent[0] + " و " + (sent.size - 1) + " کەناڵی تر سڕانەوە"
-                keysNow.all { it == "ads_list" } -> "ڕیکلامی نوێ زیادکرا یان گۆڕدرا"
-                keysNow.all { it == "channel_order" || it == "category_order" || it == "purged_channels_set" } -> null
-                else -> "گۆڕانکاری نوێ لە King TV کرا"
-            }
-            announcePrevCustom = curC
-            announcePrevTrash = trash.map { it.id }.toSet()
-            if (msg == null) return
-            val json = org.json.JSONObject().put("ts", System.currentTimeMillis()).put("msg", msg).toString()
-            cloudCollection.document("announce").set(mapOf("value" to json))
-                .addOnFailureListener { android.util.Log.e("KingCloud", "Announce failed", it) }
-        } catch (e: Exception) {
-            android.util.Log.e("KingCloud", "Announce error", e)
-        }
-    }
-
     private val cloudPreferenceListener =
         android.content.SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
             if (key != null && key in cloudKeys && cloudReady && !cloudApplying &&
                 firebaseAuth.currentUser?.uid == adminUid) {
-                scheduleAnnounce(key)
                 val ref = cloudCollection.document(key)
                 val value = shared.getString(key, null)
                 if (value == null) {
@@ -475,7 +436,8 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
         val app = getApplication<Application>()
         val i = android.content.Intent(app, com.example.data.KingSyncService::class.java)
         try {
-            if (on) androidx.core.content.ContextCompat.startForegroundService(app, i) else app.stopService(i)
+            // Channel-change notifications are disabled, so the background service is never started
+            app.stopService(i)
         } catch (e: Exception) {
             android.util.Log.e("KingSync", "Service toggle failed", e)
         }
@@ -497,11 +459,11 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
         .collection("groups").document("66780").collection("devices")
     private val _devices = MutableStateFlow<List<DeviceInfo>>(emptyList())
     val devices: StateFlow<List<DeviceInfo>> = _devices.asStateFlow()
-    private val _devicesError = MutableStateFlow<String?>(null)
-    val devicesError: StateFlow<String?> = _devicesError.asStateFlow()
     private var devicesListener: com.google.firebase.firestore.ListenerRegistration? = null
     private var ownDeviceListener: com.google.firebase.firestore.ListenerRegistration? = null
     private var heartbeatJob: kotlinx.coroutines.Job? = null
+    private val _devicesError = MutableStateFlow<String?>(null)
+    val devicesError: StateFlow<String?> = _devicesError.asStateFlow()
 
     private fun deviceId(): String {
         val id = android.provider.Settings.Secure.getString(
@@ -545,9 +507,8 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
         heartbeatJob?.cancel()
         heartbeatJob = viewModelScope.launch {
             while (true) {
-                kotlinx.coroutines.delay(2 * 60 * 1000L)
+                kotlinx.coroutines.delay(5 * 60 * 1000L)
                 ref.update("lastSeen", System.currentTimeMillis())
-                    .addOnFailureListener { android.util.Log.w("KingDevices", "Heartbeat failed", it) }
             }
         }
     }
@@ -566,7 +527,7 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
         devicesListener = devicesCollection.addSnapshotListener { snap, error ->
             if (error != null) {
                 android.util.Log.e("KingDevices", "Devices listener failed", error)
-                _devicesError.value = error.message ?: error.code.name
+                _devicesError.value = error.message ?: "Unknown error"
                 return@addSnapshotListener
             }
             _devicesError.value = null
@@ -587,13 +548,19 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
     fun setDeviceBlocked(id: String, blocked: Boolean) {
         if (firebaseAuth.currentUser?.uid != adminUid) return
         devicesCollection.document(id).update("blocked", blocked)
-            .addOnFailureListener { android.util.Log.e("KingDevices", "Block failed", it) }
+            .addOnFailureListener {
+                android.util.Log.e("KingDevices", "Block failed", it)
+                _devicesError.value = it.message ?: "Block failed"
+            }
     }
 
     fun deleteDevice(id: String) {
         if (firebaseAuth.currentUser?.uid != adminUid) return
         devicesCollection.document(id).delete()
-            .addOnFailureListener { android.util.Log.e("KingDevices", "Delete failed", it) }
+            .addOnFailureListener {
+                android.util.Log.e("KingDevices", "Delete failed", it)
+                _devicesError.value = it.message ?: "Delete failed"
+            }
     }
 
     private fun stopCloudSync() {
@@ -608,7 +575,6 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startCloudSync() {
         stopCloudSync()
-        announceBaseline()
         cloudPrefs.registerOnSharedPreferenceChangeListener(cloudPreferenceListener)
         if (firebaseAuth.currentUser?.uid == adminUid) startDevicesListener() else registerThisDevice()
 
@@ -626,11 +592,12 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         if (data == null) return@addSnapshotListener
 
-                        // Notification ONLY for a new app version (channel/category/ads changes are silent)
-                        com.example.data.KingVersionNotifier.process(getApplication(), data)
+                        // Notification (user 66780 + admin); shared de-duplication with KingSyncService
+                        com.example.data.KingChangeNotifier.process(getApplication(), data)
 
-                        // Detect what changed (before applying) so the lists refresh silently
+                        // Detect what the admin changed (before applying) so we can notify this phone
                         val isAdminNow = firebaseAuth.currentUser?.uid == adminUid
+                        val hadLocalData = cloudKeys.any { cloudPrefs.getString(it, null) != null }
                         val changedKeys = data.documents
                             .filter { d ->
                                 val v = d.getString("value")
@@ -638,11 +605,10 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
                                     v != null && v != cloudPrefs.getString(d.id, null)
                             }
                             .map { it.id }
+                        val knownChannelIds = customChannelManager.getCustomChannels().map { it.id }.toSet()
 
                         cloudApplying = true
                         try {
-                            // Channels deleted for good must never come back: keep the union of local + cloud
-                            val localPurged = customChannelManager.getPurgedChannelIds()
                             val editor = cloudPrefs.edit()
                             data.documents.forEach { doc ->
                                 if (doc.id in cloudKeys) {
@@ -651,17 +617,24 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                             }
                             editor.commit()
-                            if (localPurged.isNotEmpty()) {
-                                val merged = customChannelManager.getPurgedChannelIds() + localPurged
-                                customChannelManager.savePurgedChannelIds(merged)
-                                customChannelManager.saveDeletedChannelIds(customChannelManager.getDeletedChannelIds() + localPurged)
-                                customChannelManager.saveCustomChannels(customChannelManager.getCustomChannels().filter { it.id !in merged })
-                                customChannelManager.saveEditedChannels(customChannelManager.getEditedChannels().filter { it.id !in merged })
-                                customChannelManager.saveTrashChannels(customChannelManager.getTrashChannels().filter { it.id !in merged })
-                            }
-                            _trash.value = customChannelManager.getTrashChannels()
                             customChannelManager.getAds()?.let { _ads.value = resolveCloudAds(it, data) }
                             if (changedKeys.isNotEmpty()) refreshChannelsAndCategories()
+
+                            if (!isAdminNow && !data.metadata.hasPendingWrites() &&
+                                changedKeys.isNotEmpty() && (!firstSnapshot || hadLocalData)) {
+                                val added = customChannelManager.getCustomChannels()
+                                    .filter { it.id !in knownChannelIds }
+                                    .map { it.name }
+                                val msg = when {
+                                    added.isNotEmpty() ->
+                                        "کەناڵی نوێ زیادکرا: " + added.take(3).joinToString("، ") +
+                                            (if (added.size > 3) " +" + (added.size - 3) else "")
+                                    changedKeys.all { it == "ads_list" } ->
+                                        "ڕیکلامی نوێ زیادکرا یان گۆڕدرا"
+                                    else -> "گۆڕانکاری نوێ لە King TV کرا"
+                                }
+                                // Notification + inbox entry are handled by KingSyncService
+                            }
 
                             // New app version: admin publishes it, other phones get a notification
                             val remoteVersion = data.documents
@@ -676,8 +649,17 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
                                         )
                                     )
                                 }
+                            } else if (remoteVersion > myVersion) {
+                                val noticePrefs = getApplication<Application>()
+                                    .getSharedPreferences("lia_notice", android.content.Context.MODE_PRIVATE)
+                                if (noticePrefs.getInt("notified_version", 0) < remoteVersion) {
+                                    noticePrefs.edit().putInt("notified_version", remoteVersion).apply()
+                                    pushNotification(
+                                        "ئەپڵیکەیشنی King TV نوێ کراوە بە وەشانی نوێ ئەپڵیکەیشنەکە نوێ بکەوە سەردانی چەناڵی Telegram بکە بۆ نوێ کردنەوەی ئەپڵیکەیشنی King TV",
+                                        com.example.ui.components.UpdateConfig.TELEGRAM_URL
+                                    )
+                                }
                             }
-                            // (user notification for a new version is sent by KingVersionNotifier)
                         } catch (e: Exception) {
                             android.util.Log.e("KingCloud", "Cloud apply failed", e)
                         } finally {
@@ -738,8 +720,8 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
             .addOnCompleteListener { task ->
                 if (task.isSuccessful && firebaseAuth.currentUser?.isAnonymous == true) {
                     _currentUserCode.value = "66780"
-                    reloadInbox()
                     refreshChannelsAndCategories()
+                    reloadInbox()
                     prefs.edit().remove("logged_in_user_code").apply()
                     startCloudSync()
                     syncService(true)
@@ -761,8 +743,8 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
                 val user = firebaseAuth.currentUser
                 if (task.isSuccessful && user != null && user.uid == adminUid) {
                     _currentUserCode.value = "19970"
-                    reloadInbox()
                     refreshChannelsAndCategories()
+                    reloadInbox()
                     prefs.edit().remove("logged_in_user_code").apply()
                     startCloudSync()
                     syncService(true)
@@ -791,8 +773,8 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
         stopCloudSync()
         firebaseAuth.signOut()
         _currentUserCode.value = null
-        prefs.edit().remove("logged_in_user_code").apply()
         refreshChannelsAndCategories()
+        prefs.edit().remove("logged_in_user_code").apply()
     }
 
     // Base UI States
@@ -834,98 +816,6 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
     private val _categories = MutableStateFlow<List<String>>(listOf("All"))
     val categories: StateFlow<List<String>> = _categories.asStateFlow()
 
-    // ---------- My Channels (Settings, user code 66780 only) ----------
-    private val _userChannels = MutableStateFlow<List<Channel>>(emptyList())
-    val userChannels: StateFlow<List<Channel>> = _userChannels.asStateFlow()
-
-    // True for a normal user session (anonymous 66780 login); false for the admin
-    private fun isUserSession(): Boolean {
-        val u = firebaseAuth.currentUser
-        return u != null && u.uid != adminUid
-    }
-
-    private fun userChannelFrom(c: Channel, category: String) =
-        c.copy(id = "user_" + c.id.removePrefix("m3u_"), category = category, description = "My channel")
-
-    /** Adds a link (.m3u8 / .ts / .mp4 = one channel, .m3u = every channel inside the list). */
-    fun addUserChannel(
-        rawUrl: String, name: String, category: String,
-        onDone: (Int) -> Unit, onError: (String) -> Unit
-    ) {
-        if (!isUserSession()) { onError("Only for the user account"); return }
-        val url = rawUrl.trim()
-        if (!(url.startsWith("http://", true) || url.startsWith("https://", true))) {
-            onError("The link must start with http:// or https://")
-            return
-        }
-        val cat = category.trim().ifBlank { UserChannelManager.DEFAULT_CATEGORY }
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val found: List<Channel> = if (isDirectMedia(url)) {
-                    listOf(channelFromUrl(url, 0, name.trim()))
-                } else {
-                    val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                    connection.connectTimeout = 10000
-                    connection.readTimeout = 10000
-                    connection.instanceFollowRedirects = true
-                    connection.setRequestProperty("User-Agent", "Mozilla/5.0")
-                    var single = false
-                    var content = ""
-                    try {
-                        val ct = (connection.contentType ?: "").lowercase()
-                        if (ct.startsWith("video/") || ct.startsWith("audio/") || ct.contains("mp2t")) {
-                            single = true
-                        } else {
-                            val buf = StringBuilder()
-                            connection.inputStream.bufferedReader().use { r ->
-                                val chunk = CharArray(8192)
-                                while (buf.length < 3_000_000) {
-                                    val n = r.read(chunk)
-                                    if (n < 0) break
-                                    buf.append(chunk, 0, n)
-                                }
-                            }
-                            content = buf.toString()
-                        }
-                    } finally {
-                        connection.disconnect()
-                    }
-                    if (!single && isHlsStreamPlaylist(content)) single = true
-                    if (single) listOf(channelFromUrl(url, 0, name.trim()))
-                    else parseM3uText(content).take(500)
-                }
-                val existing = userChannelManager.getAll()
-                val have = existing.map { it.id }.toSet()
-                val fresh = found.map { userChannelFrom(it, cat) }.filter { it.id !in have }.distinctBy { it.id }
-                if (fresh.isNotEmpty()) userChannelManager.save(existing + fresh)
-                withContext(Dispatchers.Main) {
-                    refreshChannelsAndCategories()
-                    onDone(fresh.size)
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) { onError(e.localizedMessage ?: "Failed to load link") }
-            }
-        }
-    }
-
-    fun deleteUserChannel(id: String) {
-        if (!isUserSession()) return
-        userChannelManager.save(userChannelManager.getAll().filter { it.id != id })
-        if (_currentPlayingChannel.value?.id == id) _currentPlayingChannel.value = null
-        refreshChannelsAndCategories()
-    }
-
-    fun moveUserChannel(id: String, up: Boolean) {
-        if (!isUserSession()) return
-        val list = userChannelManager.getAll().toMutableList()
-        val i = list.indexOfFirst { it.id == id }
-        val j = if (up) i - 1 else i + 1
-        if (i < 0 || j !in list.indices) return
-        java.util.Collections.swap(list, i, j)
-        userChannelManager.save(list)
-        refreshChannelsAndCategories()
-    }
-
     private fun refreshChannelsAndCategories() {
         val customChannels = customChannelManager.getCustomChannels()
         val editedChannels = customChannelManager.getEditedChannels()
@@ -945,7 +835,9 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
             editedMap[customCh.id] ?: customCh
         }
 
-        val allChannels = mappedStatic + customMapped
+        // Personal channels (code 66780 only, only on this phone)
+        val userChannelsNow = if (_currentUserCode.value == "66780") userStore.all() else emptyList()
+        val allChannels = mappedStatic + customMapped + userChannelsNow
         val orderRank = HashMap<String, Int>()
         customChannelManager.getChannelOrder().forEachIndexed { i, id -> if (id !in orderRank) orderRank[id] = i }
         val orderedChannels = if (orderRank.isEmpty()) allChannels else allChannels.sortedBy { orderRank[it.id] ?: Int.MAX_VALUE }
@@ -959,15 +851,12 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
         }
         
         val catOrder = customChannelManager.getCategoryOrder()
-        val orderedCats = if (catOrder.isEmpty()) mergedCategories else mergedCategories.sortedBy { c -> catOrder.indexOf(c).let { if (it < 0) Int.MAX_VALUE else it } }
-        // The user's own channels (code 66780 only, stored on this phone only) go after the shared ones
-        val mine = if (isUserSession()) userChannelManager.getAll() else emptyList()
-        _userChannels.value = mine
-        val mineCats = mine.map { it.category }.filter { it.isNotBlank() && it !in orderedCats }.distinct()
+        val orderedCatsBase = if (catOrder.isEmpty()) mergedCategories else mergedCategories.sortedBy { c -> catOrder.indexOf(c).let { if (it < 0) Int.MAX_VALUE else it } }
+        val userCatsUsed = userChannelsNow.map { it.category }.distinct().filter { it !in orderedCatsBase }
+        val orderedCats = orderedCatsBase + userCatsUsed
         // Publish the final order ONCE (no intermediate order = no flicker)
-        val sharedList = if (catOrder.isNotEmpty()) orderedChannels.sortedBy { ch -> orderedCats.indexOf(ch.category).let { if (it < 0) Int.MAX_VALUE else it } } else orderedChannels
-        _channels.value = sharedList + mine
-        _categories.value = listOf("All") + orderedCats + mineCats
+        _channels.value = if (catOrder.isNotEmpty()) orderedChannels.sortedBy { ch -> orderedCats.indexOf(ch.category).let { if (it < 0) Int.MAX_VALUE else it } } else orderedChannels
+        _categories.value = listOf("All") + orderedCats
     }
 
     init {
@@ -1299,6 +1188,170 @@ class LiaViewModel(application: Application) : AndroidViewModel(application) {
             language = "Kurdish",
             description = "Imported stream"
         )
+    }
+
+    // ---------- Dual Stream (split screen) ----------
+    private val _dualSlots = MutableStateFlow<List<Channel?>>(listOf(null, null))
+    val dualSlots: StateFlow<List<Channel?>> = _dualSlots.asStateFlow()
+    private val _dualOpen = MutableStateFlow(false)
+    val dualOpen: StateFlow<Boolean> = _dualOpen.asStateFlow()
+
+    /** "+" on a channel card: fills the first free screen; the split view opens when both are filled. */
+    fun dualAdd(channel: Channel): Int {
+        val cur = _dualSlots.value
+        if (cur.any { it?.id == channel.id }) return cur.count { it != null }
+        val idx = if (cur[0] == null) 0 else 1
+        val next = cur.toMutableList()
+        next[idx] = channel
+        _dualSlots.value = next
+        val filled = next.count { it != null }
+        if (filled >= 2) {
+            playChannel(null)
+            _dualOpen.value = true
+        }
+        return filled
+    }
+
+    fun dualOpenView() {
+        playChannel(null)
+        _dualOpen.value = true
+    }
+
+    fun dualSetSlot(index: Int, channel: Channel?) {
+        if (index !in 0..1) return
+        val next = _dualSlots.value.toMutableList()
+        next[index] = channel
+        _dualSlots.value = next
+        if (next.all { it == null }) _dualOpen.value = false
+    }
+
+    fun dualClose() {
+        _dualOpen.value = false
+        _dualSlots.value = listOf(null, null)
+    }
+
+    // ---------- Personal channels (user code 66780): this phone only ----------
+    private fun refreshUserChannels() {
+        _userChannels.value = userStore.all()
+        _userCategories.value = userStore.categories()
+        refreshChannelsAndCategories()
+    }
+
+    fun removeUserChannel(id: String) {
+        userStore.remove(id)
+        refreshUserChannels()
+    }
+
+    fun moveUserChannel(id: String, delta: Int) {
+        userStore.move(id, delta)
+        refreshUserChannels()
+    }
+
+    fun updateUserChannel(id: String, name: String, logo: String, category: String) {
+        userStore.update(id, name, logo, category)
+        refreshUserChannels()
+    }
+
+    /** Returns false when the name is empty or already exists. */
+    fun addUserCategory(name: String): Boolean {
+        val ok = userStore.addCategory(name)
+        if (ok) refreshUserChannels()
+        return ok
+    }
+
+    fun removeUserCategory(name: String) {
+        userStore.removeCategory(name)
+        if (_selectedCategory.value == name) _selectedCategory.value = "All"
+        refreshUserChannels()
+    }
+
+    /**
+     * Adds one or more channels from a link (m3u8 / m3u / ts / mp4) or pasted text.
+     * [name] and [logo] are used only when exactly one channel is added.
+     */
+    fun addUserChannels(
+        input: String,
+        name: String,
+        logo: String,
+        category: String,
+        onComplete: (Int) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ku = _currentLanguage.value == LiaLanguage.KURDISH
+            try {
+                val parsed = loadChannelsFromInput(input.trim())
+                if (parsed.isEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        onError(if (ku) "هیچ کەناڵێک نەدۆزرایەوە" else "No channels found")
+                    }
+                    return@launch
+                }
+                val single = parsed.size == 1
+                val cat = category.ifBlank { UserChannelStore.CATEGORY }
+                val mine = parsed.map {
+                    it.copy(
+                        id = "user_" + it.id.removePrefix("m3u_"),
+                        name = if (single && name.isNotBlank()) name.trim() else it.name,
+                        logoUrl = if (single && logo.isNotBlank()) logo.trim() else it.logoUrl,
+                        category = cat,
+                        description = "My channel"
+                    )
+                }
+                userStore.addAll(mine)
+                withContext(Dispatchers.Main) {
+                    refreshUserChannels()
+                    onComplete(mine.size)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onError(if (ku) "لینکەکە نادروستە یان نەکرایەوە" else "Invalid link or it could not be opened")
+                }
+            }
+        }
+    }
+
+    private fun loadChannelsFromInput(text: String): List<Channel> {
+        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return emptyList()
+        // Pasted M3U text, or several links (one per line)
+        if (text.contains("#EXTM3U") || text.contains("#EXTINF") || lines.size > 1) {
+            return parseM3uText(text)
+        }
+        val url = lines.first()
+        if (!(url.startsWith("http://") || url.startsWith("https://"))) {
+            throw IllegalArgumentException("Invalid link")
+        }
+        if (isDirectMedia(url)) return listOf(channelFromUrl(url, 0))
+
+        val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        connection.connectTimeout = 10000
+        connection.readTimeout = 10000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0")
+        var singleStream = false
+        var content = ""
+        try {
+            val ct = (connection.contentType ?: "").lowercase()
+            if (ct.startsWith("video/") || ct.startsWith("audio/") || ct.contains("mp2t")) {
+                singleStream = true
+            } else {
+                val buf = StringBuilder()
+                connection.inputStream.bufferedReader().use { r ->
+                    val chunk = CharArray(8192)
+                    while (buf.length < 3_000_000) {
+                        val n = r.read(chunk)
+                        if (n < 0) break
+                        buf.append(chunk, 0, n)
+                    }
+                }
+                content = buf.toString()
+            }
+        } finally {
+            connection.disconnect()
+        }
+        if (!singleStream && isHlsStreamPlaylist(content)) singleStream = true
+        return if (singleStream) listOf(channelFromUrl(url, 0)) else parseM3uText(content)
     }
 
     private fun parseM3uText(text: String): List<Channel> {

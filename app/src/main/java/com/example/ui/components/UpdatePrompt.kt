@@ -186,18 +186,19 @@ object ApkInstaller {
     /** true = پەنجەرەی دامەزراندنی ئەندرۆید کرایەوە، false = پێویستە ڕێگەپێدان بدرێت */
     fun install(context: Context, file: File): Boolean {
         if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-            context.startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
             return false
         }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        return true
+        return runCatching { context.startActivity(intent) }.isSuccess
     }
 }
 
@@ -234,6 +235,16 @@ fun UpdatePrompt() {
         }
         val result = UpdateChecker.fetch()
         info = result
+        // The ONLY notification of the app: a new version is available (bell + system notification, once per version)
+        if (result != null && result.versionCode > BuildConfig.VERSION_CODE) {
+            val np = context.getSharedPreferences("lia_notice", Context.MODE_PRIVATE)
+            if (np.getInt("notified_version", 0) < result.versionCode) {
+                np.edit().putInt("notified_version", result.versionCode).apply()
+                val text = "وەشانی نوێی King TV (" + result.versionName + ") بەردەستە. ئەپەکە نوێ بکەرەوە."
+                com.example.data.KingInbox.add(context, text, UpdateConfig.TELEGRAM_URL)
+                com.example.data.KingNotifier.show(context, text, "")
+            }
+        }
         if (checkRequest > 0) {
             dismissed = false
             when {

@@ -11,7 +11,6 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,18 +30,12 @@ import java.util.Locale
 fun DevicesAdminTab(
     devices: List<DeviceInfo>,
     ku: Boolean,
-    error: String? = null,
     onBlock: (DeviceInfo, Boolean) -> Unit,
-    onDelete: (DeviceInfo) -> Unit
+    onDelete: (DeviceInfo) -> Unit,
+    error: String? = null
 ) {
     var confirmDelete by remember { mutableStateOf<DeviceInfo?>(null) }
-    // refresh every 30 s so "Active / Offline" stays correct while the tab is open
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            kotlinx.coroutines.delay(30_000L)
-            value = System.currentTimeMillis()
-        }
-    }
+    val now = System.currentTimeMillis()
     val active = devices.count { !it.blocked && now - it.lastSeen < 20 * 60 * 1000L }
     val blocked = devices.count { it.blocked }
 
@@ -51,19 +44,17 @@ fun DevicesAdminTab(
             if (ku) "ئامێرەکانی کۆدی 66780" else "Devices using code 66780",
             fontWeight = FontWeight.Bold, fontSize = 16.sp
         )
+        if (error != null) {
+            Text(
+                text = (if (ku) "ئامێرەکان نەخوێنرانەوە. ڕێساکانی Firestore بۆ groups/66780/devices چاک بکە.\n"
+                else "Could not load devices. Fix the Firestore rules for groups/66780/devices.\n") + error,
+                color = Color.Red, fontSize = 11.sp
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             StatBox(devices.size.toString(), if (ku) "کۆی گشتی" else "Total", Modifier.weight(1f))
             StatBox(active.toString(), if (ku) "چالاک" else "Active", Modifier.weight(1f))
             StatBox(blocked.toString(), if (ku) "بلۆککراو" else "Blocked", Modifier.weight(1f))
-        }
-
-        if (error != null) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0x33FF0000))) {
-                Text(
-                    (if (ku) "کێشە لە خوێندنەوەی ئامێرەکان (Firestore rules?): " else "Could not read devices (check Firestore rules): ") + error,
-                    modifier = Modifier.padding(10.dp), fontSize = 11.sp, color = Color(0xFFFF6B6B)
-                )
-            }
         }
 
         if (devices.isEmpty()) {
@@ -100,7 +91,7 @@ fun DevicesAdminTab(
                                 )
                             }
                             Text(
-                                "Android ${d.androidVersion}  |  v${d.appVersion}  |  ID ${d.id.takeLast(6)}",
+                                "Android ${d.androidVersion}  |  v${d.appVersion}",
                                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
