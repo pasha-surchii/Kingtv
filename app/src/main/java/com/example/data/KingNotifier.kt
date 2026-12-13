@@ -70,7 +70,8 @@ object KingInbox {
 
 // System notification (with the app logo) shown on phones
 object KingNotifier {
-    private const val CHANNEL_ID = "king_updates_v2"
+    private const val CHANNEL_ID = "king_updates_v3"
+    private const val OLD_CHANNEL_ID = "king_updates_v2"
 
     fun show(context: Context, text: String, link: String = "") {
         try {
@@ -81,8 +82,13 @@ object KingNotifier {
 
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26) {
+                // The old channel may have been silenced/blocked by the phone: replace it with a fresh one
+                try { nm.deleteNotificationChannel(OLD_CHANNEL_ID) } catch (_: Exception) { }
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, "King TV Updates", NotificationManager.IMPORTANCE_HIGH)
+                    NotificationChannel(CHANNEL_ID, "King TV Updates", NotificationManager.IMPORTANCE_HIGH).apply {
+                        enableVibration(true)
+                        lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                    }
                 )
             }
 
@@ -123,7 +129,25 @@ object KingNotifier {
                 .setAutoCancel(true)
                 .setContentIntent(pending)
 
-            nm.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), builder.build())
+            val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+            try {
+                nm.notify(id, builder.build())
+            } catch (e: Exception) {
+                // Custom layout refused by this phone: show a plain notification instead
+                android.util.Log.e("KingNotifier", "Custom notification failed, using plain", e)
+                nm.notify(
+                    id,
+                    NotificationCompat.Builder(context, CHANNEL_ID)
+                        .setSmallIcon(com.liatv.player.R.drawable.ic_stat_king)
+                        .setContentTitle("King TV")
+                        .setContentText(text)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setAutoCancel(true)
+                        .setContentIntent(pending)
+                        .build()
+                )
+            }
         } catch (e: Exception) {
             android.util.Log.e("KingNotifier", "Notification failed", e)
         }
