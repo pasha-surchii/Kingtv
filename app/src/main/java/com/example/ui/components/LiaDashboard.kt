@@ -69,6 +69,7 @@ fun LiaDashboard(
     val channelsList by viewModel.channels.collectAsState()
     val adsList by viewModel.ads.collectAsState()
     val trashList by viewModel.trash.collectAsState()
+    val devicesList by viewModel.devices.collectAsState()
     val inboxItems by viewModel.inbox.collectAsState()
     val inboxLastRead by viewModel.inboxLastRead.collectAsState()
     var showInbox by remember { mutableStateOf(false) }
@@ -92,6 +93,32 @@ fun LiaDashboard(
     // Admin Panel access states
     var showAdminPasscodeDialog by remember { mutableStateOf(false) }
     var showAdminDashboard by remember { mutableStateOf(false) }
+
+    // Back button: player -> main page; main page needs 3 presses to leave the app
+    var backPressCount by remember { mutableStateOf(0) }
+    var lastBackPressTime by remember { mutableStateOf(0L) }
+    androidx.activity.compose.BackHandler(enabled = true) {
+        when {
+            currentPlayingChannel != null -> viewModel.playChannel(null)
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            isSearchExpanded -> isSearchExpanded = false
+            else -> {
+                val now = System.currentTimeMillis()
+                backPressCount = if (now - lastBackPressTime > 2000L) 1 else backPressCount + 1
+                lastBackPressTime = now
+                if (backPressCount >= 3) {
+                    (context as? android.app.Activity)?.finish()
+                } else {
+                    Toast.makeText(
+                        context,
+                        if (currentLanguage == LiaLanguage.KURDISH) "بۆ دەرچوون ${3 - backPressCount} جار تر Back دابگرە"
+                        else "Press back ${3 - backPressCount} more time(s) to exit",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
 
     // Pulsing live badge animation
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
@@ -1218,7 +1245,10 @@ val ku = currentLanguage == LiaLanguage.KURDISH
 
                 AlertDialog(
                     onDismissRequest = { showAdminDashboard = false },
-                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+                    properties = androidx.compose.ui.window.DialogProperties(
+                        usePlatformDefaultWidth = false,
+                        securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn
+                    ),
                     modifier = Modifier.fillMaxSize(),
                     confirmButton = {},
                     dismissButton = {},
@@ -1278,7 +1308,8 @@ val ku = currentLanguage == LiaLanguage.KURDISH
                                         if (currentLanguage == LiaLanguage.KURDISH) "هاوپۆلەکان" else if (currentLanguage == LiaLanguage.ARABIC) "الفئات" else "Categories",
                                         if (currentLanguage == LiaLanguage.KURDISH) "هاوردەکردنی M3U" else if (currentLanguage == LiaLanguage.ARABIC) "استيراد M3U" else "Import M3U",
 "Ads",
-                                        if (currentLanguage == LiaLanguage.KURDISH) "کۆگای سڕاوەکان (${trashList.size})" else if (currentLanguage == LiaLanguage.ARABIC) "المحذوفات (${trashList.size})" else "Trash (${trashList.size})"
+                                        if (currentLanguage == LiaLanguage.KURDISH) "کۆگای سڕاوەکان (${trashList.size})" else if (currentLanguage == LiaLanguage.ARABIC) "المحذوفات (${trashList.size})" else "Trash (${trashList.size})",
+                                        if (currentLanguage == LiaLanguage.KURDISH) "بەڕێوەبردنی ئامێرەکان (${devicesList.size})" else if (currentLanguage == LiaLanguage.ARABIC) "إدارة الأجهزة (${devicesList.size})" else "Manage Devices (${devicesList.size})"
                                     )
                                     tabs.forEachIndexed { index, title ->
                                         Tab(
@@ -1292,6 +1323,7 @@ val ku = currentLanguage == LiaLanguage.KURDISH
                                                     2 -> Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(20.dp))
 3 -> Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(20.dp))
                                                     4 -> Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                    5 -> Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(20.dp))
                                                 }
                                             }
                                         )
@@ -1304,6 +1336,14 @@ val ku = currentLanguage == LiaLanguage.KURDISH
                                     .weight(1f)
                                     .padding(16.dp)) {
                                     when (activeAdminTab) {
+5 -> {
+    DevicesAdminTab(
+        devices = devicesList,
+        ku = ku,
+        onBlock = { d, block -> viewModel.setDeviceBlocked(d.id, block) },
+        onDelete = { d -> viewModel.deleteDevice(d.id) }
+    )
+}
 4 -> {
     TrashAdminTab(
         trash = trashList,
@@ -1536,18 +1576,18 @@ if (showDelAllCats) AlertDialog(
                                                     modifier = Modifier.fillMaxWidth()
                                                 ) {
                                                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        Text("M3U Playlist Bulk Loader", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                                                        Text("M3U / M3U8 / TS / MP4 Loader", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                                                         Text("Import whole channel libraries from remote URL links or raw file texts. This parser parses stream URLs, channel names, classifications, and logo attributes dynamically.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
                                                 }
 
                                                 // Option 1: URL
-                                                Text("Option A: Import from URL Link (IPTV M3U)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                Text("Option A: Import from URL Link (M3U / M3U8 / TS / MP4)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                                 OutlinedTextField(
                                                     value = m3uUrlInput,
                                                     onValueChange = { m3uUrlInput = it },
-                                                    label = { Text("M3U Playlist URL") },
-                                                    placeholder = { Text("https://example.com/live.m3u") },
+                                                    label = { Text("M3U / M3U8 / TS / MP4 URL") },
+                                                    placeholder = { Text("https://example.com/live.m3u8  (.m3u / .ts / .mp4)") },
                                                     singleLine = true,
                                                     modifier = Modifier.fillMaxWidth()
                                                 )
@@ -1592,11 +1632,11 @@ if (showDelAllCats) AlertDialog(
                                                 Divider()
 
                                                 // Option 2: RAW TEXT
-                                                Text("Option B: Paste Raw M3U Playlist Text", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                Text("Option B: Paste M3U text or direct links (one per line)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                                 OutlinedTextField(
                                                     value = m3uTextInput,
                                                     onValueChange = { m3uTextInput = it },
-                                                    label = { Text("Raw M3U String Content") },
+                                                    label = { Text("M3U text or .m3u8 / .ts / .mp4 links") },
                                                     placeholder = { Text("#EXTM3U\n#EXTINF:-1 tvg-logo=\"https://...\" group-title=\"News\",My Channel\nhttps://example.com/live.m3u8") },
                                                     minLines = 4,
                                                     maxLines = 8,

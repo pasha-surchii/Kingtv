@@ -26,7 +26,11 @@ android {
     }
 
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            // Same key as the earlier APKs, so the release installs as an UPDATE over them
+            signingConfig = signingConfigs.getByName("debug")
+        }
         debug { isMinifyEnabled = false }
     }
 

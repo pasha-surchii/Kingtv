@@ -71,6 +71,26 @@ class CustomChannelManager(context: Context) {
         prefs.edit().putString("trash_channels", channelAdapter.toJson(channels)).apply()
     }
 
+    // Channels deleted for good from the Trash (never come back, even after "reset")
+    // Stored as a JSON string so it can be synced like the other keys.
+    @Synchronized
+    fun getPurgedChannelIds(): Set<String> {
+        val json = prefs.getString("purged_channels_set", null) ?: return emptySet()
+        return try {
+            val arr = org.json.JSONArray(json)
+            (0 until arr.length()).map { arr.getString(it) }.toSet()
+        } catch (e: Exception) {
+            emptySet()
+        }
+    }
+
+    @Synchronized
+    fun savePurgedChannelIds(ids: Set<String>) {
+        val arr = org.json.JSONArray()
+        ids.forEach { arr.put(it) }
+        prefs.edit().putString("purged_channels_set", arr.toString()).apply()
+    }
+
     // Save/Get deleted channel IDs
     @Synchronized
     fun getDeletedChannelIds(): Set<String> {

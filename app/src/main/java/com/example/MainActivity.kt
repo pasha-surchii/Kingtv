@@ -50,6 +50,10 @@ class MainActivity : ComponentActivity() {
         } else if (!androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) {
             showNotificationsOffDialog()
         }
+        window.setFlags(
+            android.view.WindowManager.LayoutParams.FLAG_SECURE,
+            android.view.WindowManager.LayoutParams.FLAG_SECURE
+        )
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {

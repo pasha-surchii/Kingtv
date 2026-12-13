@@ -125,15 +125,17 @@ fun LiaPlayerView(
             .setUri(channel.streamUrl)
             .apply {
                 val path = channel.streamUrl.substringBefore("?").lowercase()
-                if (path.endsWith(".m3u8")) {
+                if (isHlsUrl(channel.streamUrl)) {
                     setMimeType(MimeTypes.APPLICATION_M3U8)
                 } else if (path.endsWith(".mp4")) {
                     setMimeType(MimeTypes.VIDEO_MP4)
+                } else if (path.endsWith(".ts") || path.endsWith(".m2ts")) {
+                    setMimeType(MimeTypes.VIDEO_MP2T)
                 }
             }
             .build()
 
-        if (channel.streamUrl.substringBefore("?").lowercase().endsWith(".m3u8")) {
+        if (isHlsUrl(channel.streamUrl)) {
             val hlsHttp = DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15_000)
@@ -663,4 +665,10 @@ fun LiaPlayerView(
             }
         }
     }
+}
+
+// HLS = .m3u8 in the path OR m3u8 as a query value (e.g. get.php?...&output=m3u8)
+private fun isHlsUrl(url: String): Boolean {
+    val l = url.lowercase()
+    return l.substringBefore("?").endsWith(".m3u8") || l.contains("output=m3u8") || l.contains("type=m3u8") || l.contains(".m3u8?")
 }

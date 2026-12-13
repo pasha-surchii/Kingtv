@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() { return request.auth != null && request.auth.uid == '5T1nuxLQIsRnxF8sDqqsI5JBKAe2'; }
+    function signedIn() { return request.auth != null; }
+
+    // channels / ads / settings: everyone signed in reads, ONLY admin writes
+    match /groups/66780/config/{doc} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // devices that entered with code 66780
+    match /groups/66780/devices/{id} {
+      allow read: if isAdmin() || signedIn();
+      allow create: if signedIn() && request.resource.data.blocked == false;
+      allow update: if isAdmin() || (signedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['name', 'androidVersion', 'appVersion', 'lastSeen']));
+      allow delete: if isAdmin();
+    }
+
+    match /{path=**} { allow read, write: if false; }
+  }
+}

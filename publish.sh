@@ -35,8 +35,8 @@ fi
 echo "==> Build"
 BUILT=$(grep '^code=' app/version.properties | cut -d= -f2)
 git config --global --add safe.directory "*"; git config --global core.fileMode false
-bash ./gradlew assembleDebug --console=plain
-APK="app/build/outputs/apk/debug/app-debug.apk"
+bash ./gradlew assembleRelease --console=plain
+APK="app/build/outputs/apk/release/app-release.apk"
 [ -f "$APK" ] || { echo "APK نەدۆزرایەوە"; exit 1; }
 mkdir -p dist && cp "$APK" dist/KingTV.apk
 TAG="v1.$BUILT"
@@ -46,7 +46,7 @@ echo "==> Push کۆد"
 [ -d .git ] || git init -q -b main
 git config user.name >/dev/null 2>&1 || git config user.name "King TV"
 git config user.email >/dev/null 2>&1 || git config user.email "kingtv@users.noreply.github.com"
-git add -A -- . ':!update.json'
+git add -A -- . ':!update.json' ':!dist'
 git diff --cached --quiet || git commit -q -m "Release $TAG"
 git rev-parse HEAD >/dev/null 2>&1 || git commit -q --allow-empty -m "Initial commit"
 REMOTE="https://x-access-token:${GITHUB_TOKEN}@github.com/$OWNER/$REPO.git"
